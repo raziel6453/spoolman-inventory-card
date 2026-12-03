@@ -6,6 +6,15 @@ icons, soft filter chips and switches. Includes a scrollable table, color search
 remaining-weight sorting, and an Opened switch that writes to Spoolman.
 No Mushroom or Auto Entities dependency.
 
+## Preview
+
+Mobile layout in light and dark themes. Screenshots use sample inventory.
+
+<p>
+  <img src="images/mushroom-mobile.jpg" alt="Spoolman inventory card in light mode with color filters and opened switches" width="320">
+  <img src="images/mushroom-mobile-dark.jpg" alt="Spoolman inventory card in dark mode" width="320">
+</p>
+
 ## Install with HACS (recommended)
 
 1. Open **HACS → ⋮ → Custom repositories**.
