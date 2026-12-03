@@ -8,26 +8,64 @@ No Mushroom or Auto Entities dependency.
 
 ## Preview
 
-Mobile layout in light and dark themes. Screenshots use sample inventory.
+Mobile layout in light, dark and Hebrew. Screenshots use sample inventory.
 
 <p>
-  <img src="images/mushroom-mobile.jpg" alt="Spoolman inventory card in light mode with color filters and opened switches" width="320">
-  <img src="images/mushroom-mobile-dark.jpg" alt="Spoolman inventory card in dark mode" width="320">
+  <img src="images/mushroom-mobile.jpg" alt="Spoolman inventory card in light mode with color filters and opened switches" width="260">
+  <img src="images/mushroom-mobile-dark.jpg" alt="Spoolman inventory card in dark mode" width="260">
+  <img src="images/hebrew-dark.jpg" alt="Spoolman inventory card in Hebrew, right to left" width="260">
 </p>
+
+## Requirements
+
+- The [Spoolman integration by Disane87](https://github.com/Disane87/spoolman-homeassistant)
+  (installed from HACS), connected to one Spoolman server.
+- Optional, for the **Opened** switch: a Boolean extra field `opened` on spools
+  in Spoolman (see below). Without it, turn the switch off in the card editor.
+
+## The "Opened" field (Spoolman extra field)
+
+Spoolman has no built-in "opened" status. This card adds one by using a custom
+**Boolean extra field** that you create once in Spoolman. It records whether a
+roll has been opened (exposed to humidity) or is still sealed.
+
+### Create it in Spoolman
+
+1. Open Spoolman → **Settings** → **Extra Fields** → **Spools**.
+2. **Add field**:
+   - **Key:** `opened` (lowercase; this is what the card reads and writes)
+   - **Name:** `Opened` (any display name)
+   - **Type:** `Boolean`
+   - **Default value:** optional. `false` makes new rolls start as Sealed.
+3. Save.
+4. In Home Assistant, reload the Spoolman integration (**Settings → Devices &
+   services → Spoolman → ⋮ → Reload**) so the new attribute appears.
+
+### How the card uses it
+
+| Value in Spoolman | Shown as | Filter |
+|---|---|---|
+| `true` | Opened (switch on) | Opened only |
+| `false` | Sealed (switch off) | Sealed only |
+| no value | Not set (switch in the middle) | Not set |
+
+- Rolls that existed before you created the field have no value, so they show
+  **Not set**. Flip the switch once to give them a value.
+- Flipping the switch calls the integration's `spoolman.patch_spool` action and
+  updates only that field. The switch waits until the new value comes back from
+  Spoolman; if it does not, an error is shown instead of a false success.
+- Using a different key? Set it in the editor (**Spoolman extra field for
+  "opened"**) or with `opened_field: your_key`.
+- Not interested in this feature? Turn off **Opened / sealed switch** in the
+  editor (`show_opened: false`). The rest of the card works without the field.
 
 ## Install with HACS (recommended)
 
 1. Open **HACS → ⋮ → Custom repositories**.
 2. Add `https://github.com/raziel6453/spoolman-inventory-card` and choose **Dashboard**.
 3. Find **Spoolman Inventory Card**, download it, and refresh your browser.
-4. Edit your dashboard, select **Add card → Manual**, and enter:
-
-   ```yaml
-   type: custom:spoolman-inventory-card
-   title: Filament inventory
-   opened_field: opened
-   max_height: 330
-   ```
+4. Edit your dashboard → **Add card** → search for **Spoolman Inventory**. Adjust
+   it in the visual editor; no YAML is needed.
 
 HACS normally registers the resource. If it is missing from Dashboard Resources,
 add `/hacsfiles/spoolman-inventory-card/spoolman-inventory-card.js` as a
@@ -36,6 +74,31 @@ add `/hacsfiles/spoolman-inventory-card/spoolman-inventory-card.js` as a
 If migrating from manual installation, remove the old `/local/spoolman-inventory-card.js`
 entry from Dashboard Resources after HACS installation, then refresh the browser.
 Keep the card configuration unchanged. Do not load both copies of the card.
+
+## Options
+
+All options are available in the visual editor. In YAML:
+
+| Option | Default | Meaning |
+|---|---|---|
+| `title` | Filament inventory | Card title |
+| `subtitle` | Your filament shelf | Empty (`""`) hides it |
+| `show_search` | `true` | Search box |
+| `show_colors` | `true` | Row of color dots |
+| `show_filters` | `true` | Color, sort and opened menus |
+| `show_opened` | `true` | Opened / sealed switch column |
+| `default_sort` | `asc` | `asc` least first, `desc` most first, `name`, `id` |
+| `max_height` | `330` | List height in pixels (150–1200) |
+| `low_weight` | `100` | Weights below this many grams are highlighted |
+| `opened_field` | `opened` | Key of the Spoolman Boolean extra field |
+| `language` | `auto` | `auto` (Home Assistant's), `en` or `he` |
+
+```yaml
+type: custom:spoolman-inventory-card
+title: My spools
+show_opened: false
+default_sort: id
+```
 
 ## Updates
 
@@ -84,7 +147,7 @@ patch action identifies a spool by ID without a server selector.
   location, spool ID, or hex. Multiple words must all match. Basic color names are
   approximate classifications of the saved hex colors, not manufacturer labels.
 - Click a color dot for an exact color filter, or **All colors** to clear it.
-- On a phone, use the **All colors · כל הצבעים** dropdown to choose an approximate
+- On a phone, use the **All colors** dropdown to choose an approximate
   color family. Choosing a family clears an exact swatch filter, and vice versa.
   Search and opened-status filters continue to apply.
 - Choose low-to-high (default), high-to-low, or name sorting.
