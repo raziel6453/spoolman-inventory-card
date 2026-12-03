@@ -47,7 +47,7 @@ roll has been opened (exposed to humidity) or is still sealed.
 |---|---|---|
 | `true` | Opened (switch on) | Opened only |
 | `false` | Sealed (switch off) | Sealed only |
-| no value | Not set (switch in the middle) | Not set |
+| no value | Not set (switch in the middle) | All statuses only |
 
 - Rolls that existed before you created the field have no value, so they show
   **Not set**. Flip the switch once to give them a value.
