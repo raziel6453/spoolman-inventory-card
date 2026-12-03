@@ -1,0 +1,262 @@
+// Spoolman Inventory Card — no external libraries or direct API credentials.
+// Uses the Disane87 Spoolman integration and a boolean spool extra field.
+export function readBoolean(value) {
+  if (typeof value === 'string') {
+    try { value = JSON.parse(value); } catch { value = value.toLowerCase(); }
+  }
+  if ([true, 'true', 'True', 'on', 1].includes(value)) return true;
+  if ([false, 'false', 'False', 'off', 0].includes(value)) return false;
+  return null;
+}
+
+function number(value) {
+  return value !== null && value !== undefined && value !== '' &&
+    Number.isFinite(Number(value)) ? Number(value) : null;
+}
+
+export function colors(value) {
+  return String(value || '').split(',').map(s => s.trim().replace(/^#/, ''))
+    .filter(s => /^[\da-f]{6}([\da-f]{2})?$/i.test(s)).map(s => '#' + s.toLowerCase());
+}
+
+export function colorFamily(hex) {
+  const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), delta = max - min;
+  if (max < 0.18) return 'Black שחור';
+  if (delta < 0.12) return max > 0.86 ? 'White לבן' : 'Grey אפור';
+  let hue = max === r ? ((g - b) / delta) % 6 : max === g ? (b - r) / delta + 2 : (r - g) / delta + 4;
+  hue = (hue * 60 + 360) % 360;
+  if (hue < 45 && hue > 12 && max < 0.66) return 'Brown חום';
+  if (hue < 15 || hue >= 345) return 'Red אדום';
+  if (hue < 45) return 'Orange כתום';
+  if (hue < 70) return 'Yellow צהוב';
+  if (hue < 165) return 'Green ירוק';
+  if (hue < 195) return 'Cyan טורקיז';
+  if (hue < 260) return 'Blue כחול';
+  if (hue < 290) return 'Purple סגול';
+  return 'Pink ורוד';
+}
+
+export function collectSpools(states, config = {}) {
+  const key = config.opened_field || 'opened';
+  const extras = new Map();
+  for (const s of Object.values(states)) {
+    if (s.attributes?.field_key === key && !['unavailable', 'unknown'].includes(s.state)) {
+      extras.set(String(s.attributes.spool_id), s.state);
+    }
+  }
+  const rows = [];
+  for (const [entity, s] of Object.entries(states)) {
+    const a = s.attributes || {};
+    const match = entity.match(/^sensor\.spoolman_spool_(\d+)$/);
+    if (!match && !(entity.startsWith('sensor.') && a.id != null &&
+      a.filament_id != null && Object.hasOwn(a, 'remaining_weight'))) continue;
+    const id = String(a.id ?? match?.[1] ?? '');
+    if (!/^\d+$/.test(id)) continue;
+    let weight = number(a.remaining_weight);
+    if (weight === null && number(s.state) !== null) {
+      const scale = {g: 1, kg: 1000, mg: 0.001, oz: 28.349523125, lb: 453.59237}[a.unit_of_measurement];
+      if (scale) weight = Number(s.state) * scale;
+    }
+    const swatches = colors(a.filament_multi_color_hexes || a.filament_color_hex);
+    const name = a.filament_name || a.friendly_name || `Spool #${id}`;
+    const vendor = a.filament_vendor_name || '';
+    const material = a.filament_material || '';
+    const location = a.location || '';
+    const rawOpened = a[`extra_${key}`] ?? a.extra?.[key] ?? extras.get(id);
+    rows.push({entity, id, name, vendor, material, location, weight, colors: swatches,
+      opened: readBoolean(rawOpened), archived: readBoolean(a.archived) === true,
+      available: !['unknown', 'unavailable'].includes(s.state),
+      search: [name, vendor, material, location, id, ...swatches, ...swatches.map(colorFamily)].join(' ').toLowerCase()});
+  }
+  return rows;
+}
+
+export function filterSpools(rows, {query = '', color = '', family = '', opened = '', sort = 'asc'} = {}) {
+  const terms = query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const selected = rows.filter(r => r.available && !r.archived && (r.weight === null || r.weight > 0) &&
+    terms.every(t => r.search.includes(t)) && (!color || r.colors.includes(color)) &&
+    (!family || r.colors.some(c => colorFamily(c) === family)) &&
+    (!opened || (opened === 'open' ? r.opened === true : opened === 'sealed' ? r.opened === false : r.opened === null)));
+  return selected.sort((a, b) => {
+    if (sort === 'name') return a.name.localeCompare(b.name) || Number(a.id) - Number(b.id);
+    if (a.weight === null || b.weight === null) return (a.weight === null) - (b.weight === null);
+    return (a.weight - b.weight) * (sort === 'desc' ? -1 : 1) || Number(a.id) - Number(b.id);
+  });
+}
+
+export function formatWeight(weight) {
+  if (weight === null) return 'Unknown';
+  if (weight > 0 && weight < 1) return '<1 g';
+  return `${Math.round(weight).toLocaleString()} g`;
+}
+
+export async function saveOpened(hass, id, key, opened) {
+  if (!/^\d+$/.test(String(id))) throw new Error('Invalid spool ID');
+  if (!key || typeof opened !== 'boolean') throw new Error('Invalid opened field');
+  // Spoolman merges extra fields per key; values must be JSON-encoded strings.
+  await hass.callService('spoolman', 'patch_spool', {
+    id: String(id), extra: {[key]: JSON.stringify(opened)},
+  });
+}
+
+const CSS = `
+  :host{display:block;--si-surface:var(--ha-card-background,var(--card-background-color,#fff));--si-soft:var(--secondary-background-color,#f5f6f8);--si-text:var(--primary-text-color,#212121);--si-muted:var(--secondary-text-color,#727782);--si-accent:var(--primary-color,#3f9c8c)}
+  *{box-sizing:border-box}ha-card{display:block;padding:18px;color:var(--si-text);background:var(--si-surface);border-radius:var(--ha-card-border-radius,22px);border:1px solid var(--divider-color,#e8eaed);box-shadow:var(--ha-card-box-shadow,none);overflow:hidden;font-family:var(--primary-font-family,inherit)}
+  header{display:flex;align-items:center;gap:12px;margin-bottom:17px}.heading{min-width:0;flex:1}h2{font-size:18px;font-weight:600;letter-spacing:-.3px;margin:0 0 4px}.subtitle{font-size:12px;color:var(--si-muted)}
+  .hero-icon{display:grid;place-items:center;width:45px;height:45px;border-radius:50%;background:color-mix(in srgb,var(--si-accent) 13%,transparent);color:var(--si-accent);flex:none}.hero-icon::before{content:'';height:25px;width:25px;border:6px double currentColor;border-radius:50%}
+  .summary{font-size:11px;line-height:1.5;background:var(--si-soft);border-radius:14px;padding:7px 11px;text-align:center;white-space:nowrap;color:var(--si-muted)}
+  .controls{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.search-wrap{grid-column:1/-1;position:relative}.search-wrap::before{content:'';position:absolute;left:15px;top:14px;width:12px;height:12px;border:1.8px solid var(--si-muted);border-radius:50%;pointer-events:none}.search-wrap::after{content:'';position:absolute;left:27px;top:26px;width:6px;height:2px;background:var(--si-muted);transform:rotate(45deg);pointer-events:none}
+  input[type=search],select{font:inherit;font-size:12px;min-width:0;width:100%;height:42px;border:0;border-radius:14px;background:var(--si-soft);color:var(--si-text);padding:0 10px;cursor:pointer}input[type=search]{padding:0 14px 0 42px;font-size:14px;cursor:text}input::placeholder{color:var(--si-muted);opacity:.8}
+  button{font:inherit;cursor:pointer}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--si-accent);outline-offset:3px}
+  .palette{display:flex;gap:10px;overflow-x:auto;padding:14px 4px 13px;align-items:center;scrollbar-width:thin}.palette button{flex:none;width:27px;height:27px;border-radius:50%;border:2px solid var(--si-surface);box-shadow:0 0 0 1px var(--divider-color,#dedede);transition:transform .15s}.palette button:hover{transform:scale(1.08)}.palette button[aria-pressed=true]{outline:2px solid var(--si-accent);outline-offset:2px}.palette .all{width:auto;padding:0 10px;border:0;height:28px;border-radius:14px;background:var(--si-soft);color:var(--si-muted);font-size:11px;box-shadow:none}
+  .scroll{overflow:auto;scrollbar-width:thin;scrollbar-color:var(--divider-color,#ddd) transparent}table{width:100%;border-collapse:separate;border-spacing:0 6px;font-size:13px;table-layout:fixed}th{position:sticky;top:0;background:var(--si-surface);z-index:1;text-align:left;color:var(--si-muted);font-size:10px;font-weight:500;letter-spacing:.6px;text-transform:uppercase;padding:3px 10px 8px}th:nth-child(2){width:86px;text-align:center}th:nth-child(3){width:65px;text-align:center}td{padding:9px 10px;background:var(--si-soft)}td:first-child{border-radius:16px 0 0 16px}td:last-child{border-radius:0 16px 16px 0}tbody tr:hover td{background:color-mix(in srgb,var(--si-accent) 5%,var(--si-soft))}
+  .name{display:flex;gap:10px;align-items:center;min-width:0}.details{min-width:0}.dot{position:relative;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;flex:none;background:color-mix(in srgb,var(--spool-color,#888) 15%,var(--si-surface))}.spool-ring{width:24px;height:24px;border-radius:50%;position:relative;box-shadow:inset 0 0 0 1px #00000012}.spool-ring::before{content:'';position:absolute;inset:3px;border:1.5px solid #ffffff70;border-radius:50%}.spool-ring::after{content:'';position:absolute;inset:9px;background:var(--si-surface);border-radius:50%;box-shadow:0 0 0 1px #00000012}
+  .detail{border:0;padding:0;background:none;color:inherit;text-align:left;font-size:13px;font-weight:600;line-height:1.3;display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.muted{color:var(--si-muted);font-size:10px;line-height:1.6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.weight{text-align:center;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:12px;font-weight:600}.weight-pill{display:inline-block;padding:5px 8px;border-radius:10px;background:var(--si-surface)}.low .weight-pill{background:color-mix(in srgb,var(--warning-color,#d79926) 15%,var(--si-surface));color:var(--warning-color,#b47816)}
+  .toggle{display:flex;flex-direction:column;align-items:center;gap:4px;white-space:nowrap;font-size:9px;color:var(--si-muted);cursor:pointer}.toggle input{appearance:none;-webkit-appearance:none;position:relative;width:34px;height:20px;margin:0;border:0;border-radius:12px;background:color-mix(in srgb,var(--si-muted) 24%,transparent);cursor:pointer;transition:background .16s}.toggle input::before{content:'';position:absolute;left:3px;top:3px;width:14px;height:14px;background:var(--si-surface);border-radius:50%;box-shadow:0 1px 3px #0002;transition:transform .16s}.toggle input:checked{background:var(--si-accent)}.toggle input:checked::before{transform:translateX(14px)}.toggle input:indeterminate::before{transform:translateX(7px)}.toggle input:disabled{opacity:.45;cursor:wait}
+  .notice{font-size:12px;margin:10px 0 0;line-height:1.4;color:var(--si-muted)}.notice:empty{display:none}.error{color:var(--error-color,#c62828)}.empty{text-align:center;padding:24px;color:var(--si-muted);white-space:normal}
+  @media(max-width:450px){ha-card{padding:14px}header{gap:9px}h2{font-size:16px}.hero-icon{width:39px;height:39px}.summary{font-size:10px;padding:6px 8px}.controls{grid-template-columns:repeat(2,minmax(0,1fr))}.color-select{grid-column:1/-1}.palette{gap:11px}select{height:44px;font-size:13px}th,td{padding-left:7px;padding-right:7px}th:nth-child(2){width:74px}th:nth-child(3){width:56px}.name{gap:7px}.dot{width:32px;height:32px}.detail{font-size:12px}.weight-pill{padding:5px 6px}.subtitle{font-size:11px}}
+  @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+`;
+
+// Guard allows the parsing and write contract to be tested without a browser.
+if (globalThis.customElements && !customElements.get('spoolman-inventory-card')) {
+  class SpoolmanInventoryCard extends HTMLElement {
+    constructor() {
+      super(); this.attachShadow({mode: 'open'});
+      this.filters = {query: '', color: '', family: '', opened: '', sort: 'asc'};
+      this.pending = new Map(); this.message = ''; this.error = '';
+    }
+    setConfig(config) {
+      this.config = {title: 'Filament inventory', opened_field: 'opened', max_height: 330, ...config};
+      this._build(); if (this._hass) this._update();
+    }
+    set hass(hass) { this._hass = hass; if (this.config) this._update(); }
+    getCardSize() { return 7; }
+    getGridOptions() { return {columns: 12, rows: 7, min_columns: 6, min_rows: 4}; }
+    _node(tag, text, className) {
+      const n = document.createElement(tag); if (text != null) n.textContent = text;
+      if (className) n.className = className; return n;
+    }
+    _build() {
+      this.paletteSignature = undefined;
+      this.shadowRoot.replaceChildren();
+      const style = this._node('style', CSS); this.shadowRoot.append(style);
+      const card = this._node('ha-card'); this.shadowRoot.append(card);
+      const header = this._node('header');
+      const hero = this._node('span', null, 'hero-icon'); hero.setAttribute('aria-hidden','true');
+      const heading = this._node('div', null, 'heading'); heading.append(this._node('h2', this.config.title), this._node('div', 'Your filament shelf', 'subtitle'));
+      header.append(hero, heading);
+      this.summary = this._node('span', '', 'summary'); header.append(this.summary); card.append(header);
+      const controls = this._node('div', null, 'controls'); card.append(controls);
+      const search = this._node('input'); search.type = 'search'; search.placeholder = 'Search color, material, name…';
+      search.setAttribute('aria-label', 'Search color, material, name or location'); search.value = this.filters.query;
+      search.addEventListener('input', () => {this.filters.query = search.value; this._renderRows();});
+      const searchWrap = this._node('div', null, 'search-wrap'); searchWrap.append(search); controls.append(searchWrap);
+      const select = (label, key, values) => {
+        const el = this._node('select'); el.setAttribute('aria-label', label);
+        for (const [value, text] of values) {const o = this._node('option', text); o.value = value; el.append(o);}
+        el.value = this.filters[key]; el.addEventListener('change', () => {
+          this.filters[key] = el.value;
+          if (key === 'family') {this.filters.color = ''; this._renderPalette();}
+          this._renderRows();
+        }); controls.append(el); return el;
+      };
+      this.colorSelect = select('Filter by color', 'family', [['','All colors · כל הצבעים']]);
+      this.colorSelect.className = 'color-select';
+      select('Sort inventory', 'sort', [['asc','Least first'],['desc','Most first'],['name','Name A → Z']]);
+      select('Opened filter', 'opened', [['','All statuses'],['open','Opened only'],['sealed','Sealed only'],['unset','Not set']]);
+      this.palette = this._node('div', null, 'palette'); this.palette.setAttribute('aria-label','Filter by exact color'); card.append(this.palette);
+      const scroll = this._node('div', null, 'scroll'); scroll.style.maxHeight = `${Math.max(150, Math.min(800, Number(this.config.max_height) || 330))}px`;
+      card.append(scroll); const table = this._node('table'); scroll.append(table);
+      const head = this._node('thead'), tr = this._node('tr');
+      for (const title of ['Filament', 'Remaining', 'Opened']) {const th = this._node('th', title); th.scope = 'col'; tr.append(th);}
+      head.append(tr); table.append(head); this.body = this._node('tbody'); table.append(this.body);
+      this.status = this._node('div', '', 'notice'); this.status.setAttribute('role','status'); card.append(this.status);
+      this.alert = this._node('div', '', 'notice error'); this.alert.setAttribute('role','alert'); card.append(this.alert);
+    }
+    _update() {
+      this.rows = collectSpools(this._hass.states, this.config);
+      for (const [id, p] of this.pending) {
+        if (p.saved && this.rows.some(r => r.id === id && r.opened === p.value)) {
+          clearTimeout(p.timer); this.pending.delete(id);
+        }
+      }
+      const signature = JSON.stringify(this.rows.filter(r => r.available && !r.archived && (r.weight === null || r.weight > 0)).flatMap(r => r.colors).sort());
+      if (signature !== this.paletteSignature) {this.paletteSignature = signature; this._renderPalette();}
+      this._renderRows();
+    }
+    _renderPalette() {
+      this.palette.replaceChildren();
+      const values = [...new Set((this.rows || []).filter(r => r.available && !r.archived && (r.weight === null || r.weight > 0)).flatMap(r => r.colors))].sort();
+      if (this.filters.color && !values.includes(this.filters.color)) this.filters.color = '';
+      const families = [...new Set(values.map(colorFamily))].sort();
+      if (this.filters.family && !families.includes(this.filters.family)) this.filters.family = '';
+      this.colorSelect.replaceChildren();
+      for (const family of ['', ...families]) {
+        const option = this._node('option', family || 'All colors · כל הצבעים'); option.value = family; this.colorSelect.append(option);
+      }
+      this.colorSelect.value = this.filters.family;
+      for (const hex of ['', ...values]) {
+        const b = this._node('button', hex ? '' : 'All colors', hex ? '' : 'all'); b.type = 'button';
+        b.title = hex ? `${colorFamily(hex)} ${hex}` : 'All colors'; b.setAttribute('aria-label', b.title);
+        b.setAttribute('aria-pressed', String(this.filters.color === hex && !this.filters.family)); if (hex) b.style.backgroundColor = hex;
+        b.addEventListener('click', () => {this.filters.color = hex; this.filters.family = ''; this._renderPalette(); this._renderRows();}); this.palette.append(b);
+      }
+    }
+    _renderRows() {
+      if (!this._hass || !this.body) return;
+      const rows = filterSpools(this.rows || [], this.filters); this.body.replaceChildren();
+      const total = rows.reduce((n, r) => n + (r.weight || 0), 0);
+      this.summary.textContent = `${rows.length} ${rows.length === 1 ? 'roll' : 'rolls'} · ${(total / 1000).toFixed(2)} kg${rows.some(r => r.weight === null) ? ' + unknown' : ''}`;
+      if (!rows.length) {
+        const tr = this._node('tr'), td = this._node('td', this.rows?.length ? 'No matching rolls. Empty, archived and unavailable rolls are hidden.' : 'No spool sensors found. Check the Spoolman integration.', 'empty'); td.colSpan = 3; tr.append(td); this.body.append(tr);
+      }
+      for (const r of rows) {
+        const tr = this._node('tr'), nameCell = this._node('td'), name = this._node('div', null, 'name');
+        const dot = this._node('span', null, 'dot'); dot.style.setProperty('--spool-color',r.colors[0] || '#888');
+        const ring = this._node('span', null, 'spool-ring'); ring.style.background = r.colors.length > 1 ? `linear-gradient(135deg,${r.colors.join(',')})` : r.colors[0] || '#888'; dot.append(ring);
+        dot.title = r.colors.join(', '); name.append(dot);
+        const details = this._node('div', null, 'details'), button = this._node('button', r.name, 'detail'); button.type = 'button'; button.title = r.name;
+        button.addEventListener('click', () => this.dispatchEvent(new CustomEvent('hass-more-info', {detail: {entityId: r.entity}, bubbles: true, composed: true})));
+        details.append(button, this._node('div', [r.vendor, r.material, r.location, `#${r.id}`].filter(Boolean).join(' · '), 'muted'));
+        name.append(details); nameCell.append(name); tr.append(nameCell);
+        const weightCell = this._node('td', null, `weight${r.weight !== null && r.weight < 100 ? ' low' : ''}`);
+        weightCell.append(this._node('span', formatWeight(r.weight), 'weight-pill')); tr.append(weightCell);
+        const td = this._node('td'), label = this._node('label', null, 'toggle'), input = this._node('input');
+        input.type = 'checkbox'; const p = this.pending.get(r.id); const value = p ? p.value : r.opened;
+        input.checked = value === true; input.indeterminate = value === null;
+        input.setAttribute('aria-label', `Opened: ${r.name}, spool ${r.id}`);
+        const duplicate = this.rows.filter(x => x.id === r.id).length > 1;
+        input.disabled = !!p || duplicate || !this._hass.services?.spoolman?.patch_spool;
+        input.title = duplicate ? 'Duplicate spool ID: use one Spoolman server.' : 'Save opened status to Spoolman';
+        input.addEventListener('change', () => this._save(r, input.checked));
+        label.append(input, this._node('span', p ? 'Saving…' : value === null ? 'Not set' : value ? 'Opened' : 'Sealed'));
+        td.append(label); tr.append(td); this.body.append(tr);
+      }
+      this.status.textContent = this.message;
+      this.alert.textContent = this.error || (!this._hass.services?.spoolman?.patch_spool ? 'Spoolman update action is unavailable. Check the integration.' : '');
+    }
+    async _save(row, value) {
+      if (this.pending.has(row.id)) return;
+      const pending = {value, saved: false}; this.pending.set(row.id, pending); this.error = ''; this.message = ''; this._renderRows();
+      try {
+        await saveOpened(this._hass, row.id, this.config.opened_field, value);
+        pending.saved = true; this.message = `Spool #${row.id}: saved to Spoolman.`; this._update();
+        if (this.pending.has(row.id)) {
+          pending.timer = setTimeout(() => {
+            if (this.pending.get(row.id) !== pending) return;
+            this.pending.delete(row.id); this.message = '';
+            this.error = `Spool #${row.id}: save was accepted, but refreshed status has not arrived. Check Spoolman before retrying.`; this._renderRows();
+          }, 20000);
+        }
+      } catch (e) {
+        this.pending.delete(row.id); this.error = `Could not confirm the save for #${row.id}: ${e.message || e}. Check Spoolman before retrying.`; this._renderRows();
+      }
+    }
+    disconnectedCallback() { for (const p of this.pending.values()) clearTimeout(p.timer); this.pending.clear(); }
+  }
+  customElements.define('spoolman-inventory-card', SpoolmanInventoryCard);
+  window.customCards = window.customCards || [];
+  window.customCards.push({type:'spoolman-inventory-card', name:'Spoolman Inventory', description:'Compact inventory with color search, weight sorting and opened status.'});
+}

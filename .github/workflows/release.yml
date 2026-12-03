@@ -1,0 +1,60 @@
+name: Test and release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Set up Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+      - name: Run card tests
+        run: node --test card.test.mjs
+      - name: Validate release files
+        id: version
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import fs from 'node:fs';
+          const version = fs.readFileSync('VERSION', 'utf8').trim();
+          if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('VERSION must be x.y.z');
+          const manifest = JSON.parse(fs.readFileSync('hacs.json', 'utf8'));
+          if (manifest.filename !== 'spoolman-inventory-card.js' || !manifest.content_in_root) {
+            throw new Error('Invalid HACS package layout');
+          }
+          for (const name of [manifest.filename, 'README.md', 'RELEASE_NOTES.md']) {
+            if (!fs.statSync(name).size) throw new Error(`Missing or empty file: ${name}`);
+          }
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, `tag=v${version}\n`);
+          JS
+      - name: Publish new version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ steps.version.outputs.tag }}
+        shell: bash
+        run: |
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            printf 'Release %s already exists. Increase VERSION to publish an update.\n' "$RELEASE_TAG"
+          else
+            gh release create "$RELEASE_TAG" spoolman-inventory-card.js \
+              --target "$GITHUB_SHA" \
+              --title "Spoolman Inventory Card $RELEASE_TAG" \
+              --notes-file RELEASE_NOTES.md
+          fi
