@@ -1,5 +1,9 @@
 # Changes
 
+## 1.1.1
+
+- Fixed Opened/Sealed updates failing with HTTP 400: pass native booleans to the Home Assistant integration, which handles JSON encoding.
+
 ## 1.1.0
 
 - Mushroom-inspired rounded layout, tinted spool icons and compact switches.

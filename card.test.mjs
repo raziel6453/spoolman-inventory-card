@@ -66,12 +66,12 @@ test('color search, multicolor swatches and opened filters combine', () => {
   assert.deepEqual(colors('bad;url(x),#FF0000'),['#ff0000']);
 });
 
-test('opened updates use the exact string ID and JSON string boolean, with no other mutations', async () => {
+test('opened updates use native booleans so the integration encodes exactly once', async () => {
   const calls = []; const hass = {callService: async (...args)=>calls.push(args)};
   await saveOpened(hass, 42, 'opened', true);
   await saveOpened(hass, 42, 'opened', false);
-  assert.deepEqual(calls,[['spoolman','patch_spool',{id:'42',extra:{opened:'true'}}],
-    ['spoolman','patch_spool',{id:'42',extra:{opened:'false'}}]]);
+  assert.deepEqual(calls,[['spoolman','patch_spool',{id:'42',extra:{opened:true}}],
+    ['spoolman','patch_spool',{id:'42',extra:{opened:false}}]]);
   await assert.rejects(saveOpened(hass, 'bad', 'opened', true));
   await assert.rejects(saveOpened(hass, 42, 'opened', 'false'));
   assert.equal(calls.length,2);
@@ -79,4 +79,12 @@ test('opened updates use the exact string ID and JSON string boolean, with no ot
 
 test('server failure is propagated instead of a false successful save', async () => {
   await assert.rejects(saveOpened({callService:async()=>{throw new Error('Disconnected');}},42,'opened',true), /Disconnected/);
+});
+
+test('integration serializes opened only once before Spoolman validates it', async () => {
+  const hass = {callService: async (_domain, _service, data) => {
+    assert.equal(typeof JSON.parse(JSON.stringify(data.extra.opened)), 'boolean');
+  }};
+  await saveOpened(hass, 30, 'opened', true);
+  await saveOpened(hass, 30, 'opened', false);
 });

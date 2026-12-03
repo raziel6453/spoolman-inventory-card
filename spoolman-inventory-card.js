@@ -94,9 +94,9 @@ export function formatWeight(weight) {
 export async function saveOpened(hass, id, key, opened) {
   if (!/^\d+$/.test(String(id))) throw new Error('Invalid spool ID');
   if (!key || typeof opened !== 'boolean') throw new Error('Invalid opened field');
-  // Spoolman merges extra fields per key; values must be JSON-encoded strings.
+  // The HA integration JSON-encodes extra values; pass native booleans to its service.
   await hass.callService('spoolman', 'patch_spool', {
-    id: String(id), extra: {[key]: JSON.stringify(opened)},
+    id: String(id), extra: {[key]: opened},
   });
 }
 
