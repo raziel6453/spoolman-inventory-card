@@ -151,7 +151,7 @@ patch action identifies a spool by ID without a server selector.
   color family. Choosing a family clears an exact swatch filter, and vice versa.
   Search and opened-status filters continue to apply.
 - Choose low-to-high (default), high-to-low, or name sorting.
-- Filter Opened, Sealed, or Not set. A missing boolean is **Not set**, never silently
+- Filter Opened or Sealed. A missing boolean is **Not set**, never silently
   classified as sealed. Set an explicit value if old spools did not inherit the default.
 - Check/uncheck Opened to save `extra.opened` to Spoolman. The checkbox is disabled
   while saving and waits for the refreshed value. Failed or unconfirmed saves show
