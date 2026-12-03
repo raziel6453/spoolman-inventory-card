@@ -1,5 +1,9 @@
-Fix Opened/Sealed updates failing with HTTP 400.
+## 1.2.0
 
-The card now passes native Boolean values to the Spoolman Home Assistant action instead of JSON-encoding them twice. Keep the `opened` field as Boolean; no Spoolman configuration change is needed.
-
-Update through HACS, then refresh your browser. Existing card settings are unchanged.
+- Visual editor: set everything from the dashboard without YAML.
+- New options: subtitle, hide the search box, color dots, filter menus or the
+  Opened switch, default sort (including by spool ID), list height, low-stock
+  threshold and language.
+- Follows the Home Assistant language (English or Hebrew), including a
+  right-to-left layout in Hebrew. Color search works in both languages.
+- Existing configurations keep working unchanged.

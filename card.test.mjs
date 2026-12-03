@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 const source = await readFile(new URL('./spoolman-inventory-card.js', import.meta.url), 'utf8');
-const {readBoolean, colors, collectSpools, filterSpools, formatWeight, saveOpened} =
+const {readBoolean, colors, collectSpools, filterSpools, formatWeight, saveOpened, normalizeConfig,
+  cardLanguage, translate, editorSchema, familyName, DEFAULTS} =
   await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
 
 function spool(id, weight, attrs = {}, state = String(weight)) {
@@ -59,8 +60,8 @@ test('color search, multicolor swatches and opened filters combine', () => {
     spool(3,500,{filament_multi_color_hexes:'ff0000,0000ff'})));
   assert.deepEqual(filterSpools(rows,{query:'כחול PLA',opened:'open'}).map(r=>r.id),['1']);
   assert.deepEqual(filterSpools(rows,{color:'#ff0000'}).map(r=>r.id),['2','3']);
-  assert.deepEqual(filterSpools(rows,{family:'Blue כחול'}).map(r=>r.id),['1','3']);
-  assert.deepEqual(filterSpools(rows,{family:'Red אדום',opened:'sealed'}).map(r=>r.id),['2']);
+  assert.deepEqual(filterSpools(rows,{family:'blue'}).map(r=>r.id),['1','3']);
+  assert.deepEqual(filterSpools(rows,{family:'red',opened:'sealed'}).map(r=>r.id),['2']);
   assert.deepEqual(filterSpools(rows,{opened:'sealed'}).map(r=>r.id),['2']);
   assert.deepEqual(filterSpools(rows,{opened:'unset'}).map(r=>r.id),['3']);
   assert.deepEqual(colors('bad;url(x),#FF0000'),['#ff0000']);
@@ -87,4 +88,50 @@ test('integration serializes opened only once before Spoolman validates it', asy
   }};
   await saveOpened(hass, 30, 'opened', true);
   await saveOpened(hass, 30, 'opened', false);
+});
+
+test('English and Hebrew colour names are both searchable whatever the UI language', () => {
+  const rows = collectSpools(states(spool(1,300), spool(2,300,{filament_name:'Cherry',filament_color_hex:'ff0000'})));
+  assert.deepEqual(filterSpools(rows,{query:'blue'}).map(r=>r.id),['1']);
+  assert.deepEqual(filterSpools(rows,{query:'אדום'}).map(r=>r.id),['2']);
+  assert.equal(familyName('blue','he'),'כחול'); assert.equal(familyName('blue','en'),'Blue');
+});
+
+test('sorting by spool ID is numeric', () => {
+  const rows = collectSpools(states(spool(10,1),spool(9,500),spool(100,2)));
+  assert.deepEqual(filterSpools(rows,{sort:'id'}).map(r=>r.id),['9','10','100']);
+});
+
+test('configuration defaults keep old dashboards unchanged and reject unsafe values', () => {
+  assert.deepEqual(normalizeConfig({type:'x'}), {...DEFAULTS, type:'x'});
+  const legacy = normalizeConfig({title:'Filament inventory', opened_field:'opened', max_height:330});
+  assert.equal(legacy.show_opened, true); assert.equal(legacy.max_height, 330);
+  const bad = normalizeConfig({max_height:'huge', low_weight:-5, default_sort:'x', language:'fr',
+    opened_field:'a b"', show_search:'no'});
+  assert.equal(bad.max_height, 330); assert.equal(bad.low_weight, 0); assert.equal(bad.default_sort, 'asc');
+  assert.equal(bad.language, 'auto'); assert.equal(bad.opened_field, 'opened'); assert.equal(bad.show_search, true);
+  assert.equal(normalizeConfig({show_opened:false}).show_opened, false);
+  assert.equal(normalizeConfig({max_height:5000}).max_height, 1200);
+  assert.throws(() => normalizeConfig(null));
+});
+
+test('language follows the option, then Home Assistant, then English', () => {
+  assert.equal(cardLanguage({}, {locale:{language:'he'}}), 'he');
+  assert.equal(cardLanguage({language:'en'}, {locale:{language:'he'}}), 'en');
+  assert.equal(cardLanguage({language:'auto'}, {language:'he-IL'}), 'he');
+  assert.equal(cardLanguage({}, {locale:{language:'de'}}), 'en');
+  assert.equal(translate('he','opened'),'פתוח');
+  assert.equal(translate('xx','opened'),'Opened');
+  assert.equal(translate('en','saved',{id:7}),'Spool #7: saved to Spoolman.');
+});
+
+test('every editor field is a known option and the English and Hebrew strings are complete', () => {
+  const names = editorSchema('en').flatMap(f => f.schema ? f.schema.map(x => x.name) : [f.name]);
+  const known = new Set(['title', 'subtitle', ...Object.keys(DEFAULTS)]);
+  assert.ok(names.every(n => known.has(n)), names.join());
+  for (const key of Object.keys(DEFAULTS)) assert.ok(names.includes(key), key);
+  const keys = lang => source.match(new RegExp(`\\n  ${lang}: \\{([\\s\\S]*?)\\n  \\},`))[1]
+    .match(/(?:^|[\s,])(\w+): '/g).map(k => k.replace(/[\s,:']/g, '')).sort();
+  assert.deepEqual(keys('he'), keys('en'));
+  assert.ok(keys('en').length > 30);
 });
