@@ -1,5 +1,9 @@
 # Changes
 
+## 1.2.1
+
+- Removed the "Not set" option from the opened filter.
+
 ## 1.2.0
 
 - Visual editor (Home Assistant's own form), no YAML needed.

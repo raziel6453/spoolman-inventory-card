@@ -316,7 +316,7 @@ if (globalThis.customElements && !customElements.get('spoolman-inventory-card'))
         select(this._t('sort_label'), 'sort', ['asc', 'desc', 'name', 'id'].map(k => [k, this._t(k)]));
         if (c.show_opened) {
           select(this._t('opened_label'), 'opened', [['', this._t('all_status')], ['open', this._t('open_only')],
-            ['sealed', this._t('sealed_only')], ['unset', this._t('unset')]]);
+            ['sealed', this._t('sealed_only')]]);
         }
       }
       controls.dataset.count = String(controls.children.length - (c.show_search ? 1 : 0));
