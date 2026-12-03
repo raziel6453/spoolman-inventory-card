@@ -20,9 +20,44 @@ Mobile layout in light, dark and Hebrew. Screenshots use sample inventory.
 
 - The [Spoolman integration by Disane87](https://github.com/Disane87/spoolman-homeassistant)
   (installed from HACS), connected to one Spoolman server.
-- Optional, for the **Opened** switch: a Boolean extra field for spools in Spoolman
-  (Spoolman → Settings → Extra fields → Spools), key `opened`. Without it, turn
-  the switch off in the card editor.
+- Optional, for the **Opened** switch: a Boolean extra field `opened` on spools
+  in Spoolman (see below). Without it, turn the switch off in the card editor.
+
+## The "Opened" field (Spoolman extra field)
+
+Spoolman has no built-in "opened" status. This card adds one by using a custom
+**Boolean extra field** that you create once in Spoolman. It records whether a
+roll has been opened (exposed to humidity) or is still sealed.
+
+### Create it in Spoolman
+
+1. Open Spoolman → **Settings** → **Extra Fields** → **Spools**.
+2. **Add field**:
+   - **Key:** `opened` (lowercase; this is what the card reads and writes)
+   - **Name:** `Opened` (any display name)
+   - **Type:** `Boolean`
+   - **Default value:** optional. `false` makes new rolls start as Sealed.
+3. Save.
+4. In Home Assistant, reload the Spoolman integration (**Settings → Devices &
+   services → Spoolman → ⋮ → Reload**) so the new attribute appears.
+
+### How the card uses it
+
+| Value in Spoolman | Shown as | Filter |
+|---|---|---|
+| `true` | Opened (switch on) | Opened only |
+| `false` | Sealed (switch off) | Sealed only |
+| no value | Not set (switch in the middle) | Not set |
+
+- Rolls that existed before you created the field have no value, so they show
+  **Not set**. Flip the switch once to give them a value.
+- Flipping the switch calls the integration's `spoolman.patch_spool` action and
+  updates only that field. The switch waits until the new value comes back from
+  Spoolman; if it does not, an error is shown instead of a false success.
+- Using a different key? Set it in the editor (**Spoolman extra field for
+  "opened"**) or with `opened_field: your_key`.
+- Not interested in this feature? Turn off **Opened / sealed switch** in the
+  editor (`show_opened: false`). The rest of the card works without the field.
 
 ## Install with HACS (recommended)
 
