@@ -177,3 +177,7 @@ user's Home Assistant.
 - [Spoolman integration service schema](https://github.com/Disane87/spoolman-homeassistant/blob/main/custom_components/spoolman/schema_helper.py)
 - [Spool sensor attributes](https://github.com/Disane87/spoolman-homeassistant/blob/main/custom_components/spoolman/sensors/spool.py)
 - [Spoolman extra-field encoding and patch semantics](https://github.com/Donkie/Spoolman/blob/master/spoolman/api/v1/models.py)
+
+## License
+
+MIT, see [LICENSE](LICENSE).
