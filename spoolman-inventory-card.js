@@ -60,6 +60,10 @@ const STRINGS = {
     unconfirmed: 'Spool #{id}: save was accepted, but refreshed status has not arrived. Check Spoolman before retrying.',
     failed: 'Could not confirm the save for #{id}: {error}. Check Spoolman before retrying.',
     exact_color: 'Filter by exact color', color_filter: 'Filter by color',
+    edit_weight: 'Edit remaining weight', weight_remaining: 'Filament left', weight_scale: 'On scale (with spool)',
+    empty_spool: 'empty spool {grams} g', save: 'Save', cancel: 'Cancel', grams: 'Grams',
+    weight_invalid: 'Enter a weight in grams.', weight_below_spool: 'That is less than the empty spool ({grams} g).',
+    weight_saved: 'Spool #{id}: weight set to {grams} g.',
   },
   he: {
     title: 'מלאי פילמנט', subtitle: 'מדף הפילמנטים שלך', search: 'חיפוש צבע, חומר, שם…',
@@ -76,6 +80,10 @@ const STRINGS = {
     unconfirmed: 'ספול #{id}: השמירה התקבלה אבל המצב המעודכן לא הגיע. בדוק ב-Spoolman לפני ניסיון נוסף.',
     failed: 'לא ניתן לאשר את השמירה של #{id}: {error}. בדוק ב-Spoolman לפני ניסיון נוסף.',
     exact_color: 'סינון לפי צבע מדויק', color_filter: 'סינון לפי צבע',
+    edit_weight: 'עריכת המשקל שנשאר', weight_remaining: 'פילמנט שנשאר', weight_scale: 'על המשקל (עם הגליל)',
+    empty_spool: 'גליל ריק {grams} g', save: 'שמירה', cancel: 'ביטול', grams: 'גרמים',
+    weight_invalid: 'יש להזין משקל בגרמים.', weight_below_spool: 'זה פחות ממשקל הגליל הריק ({grams} g).',
+    weight_saved: 'ספול #{id}: המשקל עודכן ל-{grams} g.',
   },
 };
 
@@ -97,7 +105,8 @@ export function familyName(key, lang) {
 
 export const DEFAULTS = {
   opened_field: 'opened', max_height: 330, low_weight: 100, default_sort: 'asc',
-  show_search: true, show_colors: true, show_filters: true, show_opened: true, language: 'auto',
+  show_search: true, show_colors: true, show_filters: true, show_opened: true, edit_weight: true,
+  language: 'auto',
 };
 
 /** Defaults plus validated user options; bad values fall back instead of breaking the card. */
@@ -110,7 +119,7 @@ export function normalizeConfig(config = {}) {
   if (!['asc', 'desc', 'name', 'id'].includes(c.default_sort)) c.default_sort = 'asc';
   if (!['auto', 'en', 'he'].includes(c.language)) c.language = 'auto';
   if (typeof c.opened_field !== 'string' || !/^[A-Za-z0-9_]+$/.test(c.opened_field)) c.opened_field = 'opened';
-  for (const k of ['show_search', 'show_colors', 'show_filters', 'show_opened']) c[k] = c[k] !== false;
+  for (const k of ['show_search', 'show_colors', 'show_filters', 'show_opened', 'edit_weight']) c[k] = c[k] !== false;
   return c;
 }
 
@@ -126,6 +135,7 @@ export function editorSchema(lang = 'en') {
       {name: 'show_colors', selector: {boolean: {}}},
       {name: 'show_filters', selector: {boolean: {}}},
       {name: 'show_opened', selector: {boolean: {}}},
+      {name: 'edit_weight', selector: {boolean: {}}},
     ]},
     {name: 'default_sort', selector: {select: {mode: 'dropdown', options: sort}}},
     {type: 'grid', name: '', schema: [
@@ -141,11 +151,13 @@ export function editorSchema(lang = 'en') {
 
 const EDITOR_LABELS = {
   en: {title: 'Title', subtitle: 'Subtitle', show_search: 'Search box', show_colors: 'Color dots',
-    show_filters: 'Filter and sort menus', show_opened: 'Opened / sealed switch', default_sort: 'Default sort',
+    show_filters: 'Filter and sort menus', show_opened: 'Opened / sealed switch',
+    edit_weight: 'Edit weight by tapping it', default_sort: 'Default sort',
     max_height: 'List height', low_weight: 'Low stock below', opened_field: 'Spoolman extra field for "opened"',
     language: 'Language'},
   he: {title: 'כותרת', subtitle: 'כותרת משנה', show_search: 'תיבת חיפוש', show_colors: 'עיגולי צבע',
-    show_filters: 'תפריטי סינון ומיון', show_opened: 'מתג פתוח / סגור', default_sort: 'מיון ברירת מחדל',
+    show_filters: 'תפריטי סינון ומיון', show_opened: 'מתג פתוח / סגור',
+    edit_weight: 'עריכת משקל בהקשה עליו', default_sort: 'מיון ברירת מחדל',
     max_height: 'גובה הרשימה', low_weight: 'מלאי נמוך מתחת ל-', opened_field: 'שדה ה-extra ב-Spoolman עבור "פתוח"',
     language: 'שפה'},
 };
@@ -177,13 +189,14 @@ export function collectSpools(states, config = {}) {
       const scale = {g: 1, kg: 1000, mg: 0.001, oz: 28.349523125, lb: 453.59237}[a.unit_of_measurement];
       if (scale) weight = Number(s.state) * scale;
     }
+    const spoolWeight = number(a.spool_weight ?? a.filament_spool_weight);
     const swatches = colors(a.filament_multi_color_hexes || a.filament_color_hex);
     const name = a.filament_name || a.friendly_name || `Spool #${id}`;
     const vendor = a.filament_vendor_name || '';
     const material = a.filament_material || '';
     const location = a.location || '';
     const rawOpened = a[`extra_${key}`] ?? a.extra?.[key] ?? extras.get(id);
-    rows.push({entity, id, name, vendor, material, location, weight, colors: swatches,
+    rows.push({entity, id, name, vendor, material, location, weight, spoolWeight, colors: swatches,
       opened: readBoolean(rawOpened), archived: readBoolean(a.archived) === true,
       available: !['unknown', 'unavailable'].includes(s.state),
       search: [name, vendor, material, location, id, ...swatches,
@@ -221,6 +234,26 @@ export async function saveOpened(hass, id, key, opened) {
   });
 }
 
+/**
+ * Remaining filament in grams from what the user typed. In 'scale' mode the
+ * number is the scale reading with the empty spool, which is subtracted.
+ */
+export function remainingFromInput(value, mode = 'remaining', spoolWeight = null) {
+  const text = String(value ?? '').trim().replace(',', '.');
+  const grams = text === '' ? NaN : Number(text);
+  if (!Number.isFinite(grams) || grams < 0 || grams > 100000) return {error: 'weight_invalid'};
+  if (mode !== 'scale') return {grams: Math.round(grams * 10) / 10};
+  if (typeof spoolWeight !== 'number' || !(spoolWeight >= 0)) return {error: 'weight_invalid'};
+  if (grams < spoolWeight) return {error: 'weight_below_spool'};
+  return {grams: Math.round((grams - spoolWeight) * 10) / 10};
+}
+
+export async function saveRemaining(hass, id, grams) {
+  if (!/^\d+$/.test(String(id))) throw new Error('Invalid spool ID');
+  if (typeof grams !== 'number' || !Number.isFinite(grams) || grams < 0) throw new Error('Invalid weight');
+  await hass.callService('spoolman', 'patch_spool', {id: String(id), remaining_weight: grams});
+}
+
 const CSS = `
   :host{display:block;--si-surface:var(--ha-card-background,var(--card-background-color,#fff));--si-soft:var(--secondary-background-color,#f5f6f8);--si-text:var(--primary-text-color,#212121);--si-muted:var(--secondary-text-color,#727782);--si-accent:var(--primary-color,#3f9c8c)}
   *{box-sizing:border-box}ha-card{display:block;padding:18px;color:var(--si-text);background:var(--si-surface);border-radius:var(--ha-card-border-radius,22px);border:1px solid var(--divider-color,#e8eaed);box-shadow:var(--ha-card-box-shadow,none);overflow:hidden;font-family:var(--primary-font-family,inherit)}
@@ -240,6 +273,8 @@ const CSS = `
   .controls[data-count='0'] .search-wrap{grid-column:1/-1}.controls[data-count='2']{grid-template-columns:repeat(2,minmax(0,1fr))}
   table.no-opened th:nth-child(2){width:96px}
   ha-card[dir=rtl] th,ha-card[dir=rtl] .detail{text-align:right}ha-card[dir=rtl] input[type=search]{padding:0 42px 0 14px}ha-card[dir=rtl] .search-wrap::before{left:auto;right:15px}ha-card[dir=rtl] .search-wrap::after{left:auto;right:27px;transform:rotate(-45deg)}ha-card[dir=rtl] td:first-child{border-radius:0 16px 16px 0}ha-card[dir=rtl] td:last-child{border-radius:16px 0 0 16px}
+  button.weight-pill{border:0;font:inherit;font-weight:600;color:inherit;cursor:pointer}button.weight-pill:hover{box-shadow:0 0 0 1px var(--si-accent)}.low button.weight-pill{color:var(--warning-color,#b47816)}
+  td.editor{padding:10px}.weight-editor{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.weight-editor input{font:inherit;font-size:14px;width:96px;height:38px;border:1px solid var(--divider-color,#ddd);border-radius:12px;background:var(--si-surface);color:var(--si-text);padding:0 10px}.weight-editor select{width:auto;height:38px;background:var(--si-surface)}.weight-editor button{height:38px;border:0;border-radius:12px;padding:0 14px;font-size:13px}.weight-editor .save{background:var(--si-accent);color:var(--text-primary-color,#fff)}.weight-editor .cancel{background:var(--si-surface);color:var(--si-text)}.weight-editor .hint{flex-basis:100%;font-size:11px;color:var(--si-muted)}.weight-editor .hint.error{color:var(--error-color,#c62828)}
   @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 `;
 
@@ -249,7 +284,8 @@ if (globalThis.customElements && !customElements.get('spoolman-inventory-card'))
     constructor() {
       super(); this.attachShadow({mode: 'open'});
       this.filters = {query: '', color: '', family: '', opened: '', sort: 'asc'};
-      this.pending = new Map(); this.message = ''; this.error = '';
+      this.pending = new Map(); this.weightPending = new Map(); this.message = ''; this.error = '';
+      this.editing = null; this.weightMode = 'remaining';
     }
     static getConfigElement() { return document.createElement('spoolman-inventory-card-editor'); }
     static getStubConfig() { return {}; }
@@ -341,8 +377,15 @@ if (globalThis.customElements && !customElements.get('spoolman-inventory-card'))
           clearTimeout(p.timer); this.pending.delete(id);
         }
       }
+      for (const [id, p] of this.weightPending) {
+        if (p.saved && this.rows.some(r => r.id === id && r.weight !== null && Math.abs(r.weight - p.value) < 0.6)) {
+          clearTimeout(p.timer); this.weightPending.delete(id);
+        }
+      }
       const signature = JSON.stringify(this.rows.filter(r => r.available && !r.archived && (r.weight === null || r.weight > 0)).flatMap(r => r.colors).sort());
       if (signature !== this.paletteSignature) {this.paletteSignature = signature; this._renderPalette();}
+      // Home Assistant pushes state often; rebuilding the list would wipe what is being typed.
+      if (this.editing && this.body?.isConnected && this.body.querySelector('.weight-editor')) return;
       this._renderRows();
     }
     _renderPalette() {
@@ -389,14 +432,23 @@ if (globalThis.customElements && !customElements.get('spoolman-inventory-card'))
         details.append(button, this._node('div', [r.vendor, r.material, r.location, `#${r.id}`].filter(Boolean).join(' · '), 'muted'));
         name.append(details); nameCell.append(name); tr.append(nameCell);
         const weightCell = this._node('td', null, `weight${r.weight !== null && r.weight < c.low_weight ? ' low' : ''}`);
-        const pill = this._node('span', formatWeight(r.weight, this._lang), 'weight-pill'); pill.dir = 'auto';
+        const wp = this.weightPending.get(r.id);
+        const duplicate = this.rows.filter(x => x.id === r.id).length > 1;
+        const editable = c.edit_weight && canSave && !duplicate && !wp;
+        const pill = this._node(editable ? 'button' : 'span', wp ? this._t('saving') : formatWeight(r.weight, this._lang), 'weight-pill');
+        pill.dir = 'auto';
+        if (editable) {
+          pill.type = 'button'; pill.title = this._t('edit_weight');
+          pill.setAttribute('aria-label', `${this._t('edit_weight')}: ${r.name}, #${r.id}`);
+          pill.setAttribute('aria-expanded', String(this.editing?.id === r.id));
+          pill.addEventListener('click', () => this._toggleEditor(r));
+        }
         weightCell.append(pill); tr.append(weightCell);
         if (c.show_opened) {
           const td = this._node('td'), label = this._node('label', null, 'toggle'), input = this._node('input');
           input.type = 'checkbox'; const p = this.pending.get(r.id); const value = p ? p.value : r.opened;
           input.checked = value === true; input.indeterminate = value === null;
           input.setAttribute('aria-label', `${this._t('opened')}: ${r.name}, #${r.id}`);
-          const duplicate = this.rows.filter(x => x.id === r.id).length > 1;
           input.disabled = !!p || duplicate || !canSave;
           input.title = duplicate ? this._t('duplicate') : this._t('save_hint');
           input.addEventListener('change', () => this._save(r, input.checked));
@@ -404,7 +456,9 @@ if (globalThis.customElements && !customElements.get('spoolman-inventory-card'))
           td.append(label); tr.append(td);
         }
         this.body.append(tr);
+        if (this.editing?.id === r.id && editable) this.body.append(this._editorRow(r, columns));
       }
+      if (this.editing && !rows.some(r => r.id === this.editing.id)) this.editing = null;
       this.status.textContent = this.message;
       this.alert.textContent = this.error || (c.show_opened && !canSave ? this._t('no_service') : '');
     }
@@ -425,7 +479,72 @@ if (globalThis.customElements && !customElements.get('spoolman-inventory-card'))
         this.pending.delete(row.id); this.error = this._t('failed', {id: row.id, error: e.message || e}); this._renderRows();
       }
     }
-    disconnectedCallback() { for (const p of this.pending.values()) clearTimeout(p.timer); this.pending.clear(); }
+    _toggleEditor(row) {
+      this.editing = this.editing?.id === row.id ? null : {id: row.id, value: '', note: '', focus: true};
+      this._renderRows();
+    }
+    _editorRow(row, columns) {
+      const ed = this.editing, tr = this._node('tr'), td = this._node('td', null, 'editor'); td.colSpan = columns;
+      const form = this._node('form', null, 'weight-editor'); form.noValidate = true;
+      const input = this._node('input'); input.type = 'number'; input.inputMode = 'decimal'; input.min = '0'; input.step = 'any';
+      input.placeholder = row.weight !== null ? String(Math.round(row.weight)) : this._t('grams');
+      input.setAttribute('aria-label', `${this._t('grams')}: ${row.name}, #${row.id}`); input.value = ed.value;
+      input.addEventListener('input', () => {ed.value = input.value;});
+      form.append(input);
+      const hasSpool = row.spoolWeight !== null && row.spoolWeight >= 0;
+      let mode = hasSpool ? this.weightMode : 'remaining';
+      if (hasSpool) {
+        const select = this._node('select'); select.setAttribute('aria-label', this._t('edit_weight'));
+        for (const m of ['remaining', 'scale']) {
+          const o = this._node('option', this._t(m === 'scale' ? 'weight_scale' : 'weight_remaining')); o.value = m; select.append(o);
+        }
+        select.value = mode;
+        select.addEventListener('change', () => {mode = this.weightMode = select.value; input.focus();});
+        form.append(select);
+      }
+      const save = this._node('button', this._t('save'), 'save'); save.type = 'submit';
+      const cancel = this._node('button', this._t('cancel'), 'cancel'); cancel.type = 'button';
+      cancel.addEventListener('click', () => {this.editing = null; this._update();});
+      form.append(save, cancel);
+      const hint = this._node('div', ed.note, `hint${ed.note ? ' error' : ''}`);
+      if (!ed.note && hasSpool) hint.textContent = this._t('empty_spool', {grams: Math.round(row.spoolWeight)});
+      form.append(hint);
+      form.addEventListener('keydown', (e) => { if (e.key === 'Escape') {this.editing = null; this._update();} });
+      form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const result = remainingFromInput(input.value, mode, row.spoolWeight);
+        if (result.error) {
+          ed.note = this._t(result.error, {grams: Math.round(row.spoolWeight ?? 0)});
+          hint.textContent = ed.note; hint.className = 'hint error'; input.focus(); return;
+        }
+        this._saveWeight(row, result.grams);
+      });
+      td.append(form); tr.append(td);
+      if (ed.focus) {ed.focus = false; requestAnimationFrame(() => input.focus());}
+      return tr;
+    }
+    async _saveWeight(row, grams) {
+      if (this.weightPending.has(row.id)) return;
+      const pending = {value: grams, saved: false}; this.weightPending.set(row.id, pending);
+      this.editing = null; this.error = ''; this.message = ''; this._renderRows();
+      try {
+        await saveRemaining(this._hass, row.id, grams);
+        pending.saved = true; this.message = this._t('weight_saved', {id: row.id, grams}); this._update();
+        if (this.weightPending.has(row.id)) {
+          pending.timer = setTimeout(() => {
+            if (this.weightPending.get(row.id) !== pending) return;
+            this.weightPending.delete(row.id); this.message = '';
+            this.error = this._t('unconfirmed', {id: row.id}); this._renderRows();
+          }, 20000);
+        }
+      } catch (e) {
+        this.weightPending.delete(row.id); this.error = this._t('failed', {id: row.id, error: e.message || e}); this._renderRows();
+      }
+    }
+    disconnectedCallback() {
+      for (const p of [...this.pending.values(), ...this.weightPending.values()]) clearTimeout(p.timer);
+      this.pending.clear(); this.weightPending.clear();
+    }
   }
 
   /** Visual editor built on Home Assistant's own ha-form. */
@@ -463,6 +582,6 @@ if (globalThis.customElements && !customElements.get('spoolman-inventory-card'))
   customElements.define('spoolman-inventory-card', SpoolmanInventoryCard);
   window.customCards = window.customCards || [];
   window.customCards.push({type:'spoolman-inventory-card', name:'Spoolman Inventory',
-    description:'Spoolman filament inventory with color search, weight sorting and opened status.',
+    description:'Spoolman filament inventory with color search, weight sorting, weight editing and opened status.',
     preview: true, documentationURL: 'https://github.com/raziel6453/spoolman-inventory-card'});
 }

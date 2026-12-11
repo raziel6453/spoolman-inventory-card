@@ -1,5 +1,13 @@
 # Changes
 
+## 1.3.0
+
+- Tap a spool's weight to edit the remaining filament; saved to Spoolman with
+  `spoolman.patch_spool` (`remaining_weight`).
+- Optional scale mode: enter the weight with the spool on it and the card
+  subtracts the empty spool weight (`spool_weight`, or the filament's).
+- New option `edit_weight` (default `true`).
+
 ## 1.2.1
 
 - Removed the "Not set" option from the opened filter.

@@ -3,7 +3,7 @@
 A compact Home Assistant card with Mushroom-inspired rounded rows, tinted spool
 icons, soft filter chips and switches. Includes a scrollable table, color search
 (English and Hebrew), a mobile-friendly color dropdown, clickable color swatches,
-remaining-weight sorting, and an Opened switch that writes to Spoolman.
+remaining-weight sorting, weight editing and an Opened switch that write to Spoolman.
 No Mushroom or Auto Entities dependency.
 
 ## Preview
@@ -59,6 +59,21 @@ roll has been opened (exposed to humidity) or is still sealed.
 - Not interested in this feature? Turn off **Opened / sealed switch** in the
   editor (`show_opened: false`). The rest of the card works without the field.
 
+## Editing the remaining weight
+
+Tap a spool's weight to open a small editor under the row:
+
+- **Filament left:** type the grams of filament that remain.
+- **On scale (with spool):** put the spool on a kitchen scale and type what it
+  shows. The card subtracts the empty spool weight that Spoolman has for the
+  spool (or its filament) and saves the rest. This mode appears only when that
+  weight is known.
+
+Press **Save** (or Enter) to call `spoolman.patch_spool` with `remaining_weight`.
+The weight shows *Saving…* until the new value comes back from Spoolman. Escape
+or **Cancel** closes the editor. Setting 0 hides the spool, like any empty roll.
+Turn the feature off with `edit_weight: false`.
+
 ## Install with HACS (recommended)
 
 1. Open **HACS → ⋮ → Custom repositories**.
@@ -87,6 +102,7 @@ All options are available in the visual editor. In YAML:
 | `show_colors` | `true` | Row of color dots |
 | `show_filters` | `true` | Color, sort and opened menus |
 | `show_opened` | `true` | Opened / sealed switch column |
+| `edit_weight` | `true` | Tap a weight to edit it |
 | `default_sort` | `asc` | `asc` least first, `desc` most first, `name`, `id` |
 | `max_height` | `330` | List height in pixels (150–1200) |
 | `low_weight` | `100` | Weights below this many grams are highlighted |
