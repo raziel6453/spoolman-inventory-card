@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 const source = await readFile(new URL('./spoolman-inventory-card.js', import.meta.url), 'utf8');
 const {readBoolean, colors, collectSpools, filterSpools, formatWeight, saveOpened, normalizeConfig,
-  cardLanguage, translate, editorSchema, familyName, DEFAULTS} =
+  cardLanguage, translate, editorSchema, familyName, DEFAULTS, remainingFromInput, saveRemaining} =
   await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
 
 function spool(id, weight, attrs = {}, state = String(weight)) {
@@ -134,4 +134,30 @@ test('every editor field is a known option and the English and Hebrew strings ar
     .match(/(?:^|[\s,])(\w+): '/g).map(k => k.replace(/[\s,:']/g, '')).sort();
   assert.deepEqual(keys('he'), keys('en'));
   assert.ok(keys('en').length > 30);
+});
+
+test('weight input: remaining grams, or scale reading minus the empty spool', () => {
+  assert.deepEqual(remainingFromInput('708.8'), {grams: 708.8});
+  assert.deepEqual(remainingFromInput('512,4'), {grams: 512.4});
+  assert.deepEqual(remainingFromInput('0'), {grams: 0});
+  assert.deepEqual(remainingFromInput('950', 'scale', 240), {grams: 710});
+  assert.deepEqual(remainingFromInput('240', 'scale', 240), {grams: 0});
+  assert.deepEqual(remainingFromInput('200', 'scale', 240), {error: 'weight_below_spool'});
+  assert.deepEqual(remainingFromInput('950', 'scale', null), {error: 'weight_invalid'});
+  for (const bad of ['', ' ', 'abc', '-5', '100001', null]) assert.deepEqual(remainingFromInput(bad), {error: 'weight_invalid'});
+});
+
+test('weight updates patch only remaining_weight and reject bad input', async () => {
+  const calls = []; const hass = {callService: async (...args)=>calls.push(args)};
+  await saveRemaining(hass, 72, 710);
+  assert.deepEqual(calls, [['spoolman','patch_spool',{id:'72',remaining_weight:710}]]);
+  await assert.rejects(saveRemaining(hass, 'x', 10));
+  await assert.rejects(saveRemaining(hass, 72, -1));
+  await assert.rejects(saveRemaining(hass, 72, '10'));
+  assert.equal(calls.length, 1);
+});
+
+test('empty spool weight is read from the spool or its filament', () => {
+  const rows = collectSpools(states(spool(1,500,{spool_weight:240}), spool(2,500,{filament_spool_weight:180}), spool(3,500)));
+  assert.deepEqual(rows.map(r => r.spoolWeight), [240, 180, null]);
 });
